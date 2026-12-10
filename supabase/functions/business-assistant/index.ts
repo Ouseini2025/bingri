@@ -73,16 +73,41 @@ function numeric(value: unknown): number {
   return Number.isFinite(result) ? result : 0;
 }
 
-function aggregateBy<T>(rows: T[], labelOf: (row: T) => string, amountOf: (row: T) => number) {
-  const totals = new Map<string, number>();
-  for (const row of rows) {
-    const label = labelOf(row).trim().slice(0, 80) || "Non précisé";
-    totals.set(label, (totals.get(label) || 0) + amountOf(row));
+const DATA_PAGE_SIZE = 500;
+
+type PageError = { message: string; code?: string };
+type PageResponse<T> = { data: T[] | null; error: PageError | null };
+type PageRequest<T> = (from: number, to: number) => PromiseLike<PageResponse<T>>;
+
+async function forEachPage<T>(requestPage: PageRequest<T>, visit: (rows: T[]) => void): Promise<number> {
+  let offset = 0;
+  let count = 0;
+  while (true) {
+    const { data, error } = await requestPage(offset, offset + DATA_PAGE_SIZE - 1);
+    if (error) throw error;
+    const rows = data || [];
+    visit(rows);
+    count += rows.length;
+    if (rows.length < DATA_PAGE_SIZE) return count;
+    offset += rows.length;
   }
+}
+
+function addAggregate(totals: Map<string, number>, label: string, amount: number): void {
+  const key = label.trim().slice(0, 80) || "Non précisé";
+  totals.set(key, (totals.get(key) || 0) + amount);
+}
+
+function sortedAggregates(totals: Map<string, number>) {
   return Array.from(totals, ([label, amount]) => ({ label, amount }))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, 12);
 }
+
+type SaleRow = { product_name: string | null; quantity: unknown; amount: unknown; payment_method: string | null };
+type ExpenseRow = { category: string | null; amount: unknown };
+type ProductRow = { name: string | null; quantity: unknown; low_stock_threshold: unknown };
+type CreditRow = { initial_amount: unknown; remaining_amount: unknown; status: string; created_at: string };
 
 Deno.serve(async request => {
   if (request.method === "OPTIONS") return handleOptions();
@@ -132,89 +157,151 @@ Deno.serve(async request => {
   }
 
   const startDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const startTimestamp = Date.parse(startDate);
   const startDay = startDate.slice(0, 10);
-  const [salesResult, expenseResult, productResult, creditResult, settingsResult] = await Promise.all([
-    caller.from("sales")
-      .select("product_name,quantity,amount,payment_method,occurred_at")
-      .gte("occurred_at", startDate)
-      .order("occurred_at", { ascending: false })
-      .limit(1000),
-    caller.from("expenses")
-      .select("category,amount,expense_date")
-      .gte("expense_date", startDay)
-      .order("expense_date", { ascending: false })
-      .limit(1000),
-    caller.from("products")
-      .select("name,quantity,low_stock_threshold")
-      .order("quantity", { ascending: true })
-      .limit(500),
-    caller.from("credits")
-      .select("initial_amount,paid_amount,remaining_amount,status,created_at")
-      .order("created_at", { ascending: false })
-      .limit(500),
-    caller.from("company_settings")
-      .select("currency_label")
-      .eq("id", 1)
-      .maybeSingle(),
-  ]);
+  let salesTotal = 0;
+  let expenseTotal = 0;
+  let openCreditCount = 0;
+  let outstandingAmount = 0;
+  let issuedAmountLast90Days = 0;
+  let productCount = 0;
+  let unitsInStock = 0;
+  let lowStockCount = 0;
+  const paymentTotals = new Map<string, number>();
+  const expenseTotals = new Map<string, number>();
+  const productTotals = new Map<string, { name: string; quantity: number; amount: number }>();
+  const lowStockProducts: Array<{ name: string; quantity: number; threshold: number }> = [];
+  let salesCount = 0;
+  let expenseCount = 0;
+  let creditCount = 0;
+  let currency = "FCFA";
 
-  const queryError = salesResult.error || expenseResult.error || productResult.error || creditResult.error || settingsResult.error;
-  if (queryError) {
-    console.error("Bingri assistant data query failed:", queryError.code || "database_error");
+  try {
+    const [loadedSales, loadedExpenses, loadedProducts, loadedCredits, settingsResult] = await Promise.all([
+      forEachPage<SaleRow>(
+        (from, to) => caller.from("sales")
+          .select("product_name,quantity,amount,payment_method,id")
+          .gte("occurred_at", startDate)
+          .order("occurred_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+        rows => {
+          for (const sale of rows) {
+            const amount = numeric(sale.amount);
+            salesTotal += amount;
+            addAggregate(paymentTotals, String(sale.payment_method || "Non précisé"), amount);
+            const name = String(sale.product_name || "Produit").slice(0, 80);
+            const current = productTotals.get(name) || { name, quantity: 0, amount: 0 };
+            current.quantity += numeric(sale.quantity);
+            current.amount += amount;
+            productTotals.set(name, current);
+          }
+        },
+      ),
+      forEachPage<ExpenseRow>(
+        (from, to) => caller.from("expenses")
+          .select("category,amount,id")
+          .gte("expense_date", startDay)
+          .order("expense_date", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+        rows => {
+          for (const expense of rows) {
+            const amount = numeric(expense.amount);
+            expenseTotal += amount;
+            addAggregate(expenseTotals, String(expense.category || "Autres"), amount);
+          }
+        },
+      ),
+      forEachPage<ProductRow>(
+        (from, to) => caller.from("products")
+          .select("name,quantity,low_stock_threshold,id")
+          .order("quantity", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+        rows => {
+          for (const product of rows) {
+            const quantity = numeric(product.quantity);
+            const threshold = numeric(product.low_stock_threshold);
+            unitsInStock += quantity;
+            if (quantity <= threshold) {
+              lowStockCount += 1;
+              if (lowStockProducts.length < 20) {
+                lowStockProducts.push({
+                  name: String(product.name || "Produit").slice(0, 80),
+                  quantity,
+                  threshold,
+                });
+              }
+            }
+          }
+        },
+      ),
+      forEachPage<CreditRow>(
+        (from, to) => caller.from("credits")
+          .select("initial_amount,remaining_amount,status,created_at,id")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+        rows => {
+          for (const credit of rows) {
+            if (credit.status !== "paid") {
+              openCreditCount += 1;
+              outstandingAmount += numeric(credit.remaining_amount);
+            }
+            const createdAt = Date.parse(credit.created_at);
+            if (Number.isFinite(createdAt) && createdAt >= startTimestamp) {
+              issuedAmountLast90Days += numeric(credit.initial_amount);
+            }
+          }
+        },
+      ),
+      caller.from("company_settings")
+        .select("currency_label")
+        .eq("id", 1)
+        .maybeSingle(),
+    ]);
+    salesCount = loadedSales;
+    expenseCount = loadedExpenses;
+    productCount = loadedProducts;
+    creditCount = loadedCredits;
+    if (settingsResult.error) throw settingsResult.error;
+    currency = String(settingsResult.data?.currency_label || "FCFA").slice(0, 12);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error
+      ? String(error.code)
+      : "database_error";
+    console.error("Bingri assistant data query failed:", code);
     return jsonResponse({ error: "Lecture des données confirmées impossible pour le moment." }, 500);
   }
 
-  const sales = salesResult.data || [];
-  const expenses = expenseResult.data || [];
-  const products = productResult.data || [];
-  const credits = creditResult.data || [];
-  const salesTotal = sales.reduce((sum, row) => sum + numeric(row.amount), 0);
-  const expenseTotal = expenses.reduce((sum, row) => sum + numeric(row.amount), 0);
-  const productTotals = new Map<string, { name: string; quantity: number; amount: number }>();
-  for (const sale of sales) {
-    const name = String(sale.product_name || "Produit").slice(0, 80);
-    const current = productTotals.get(name) || { name, quantity: 0, amount: 0 };
-    current.quantity += numeric(sale.quantity);
-    current.amount += numeric(sale.amount);
-    productTotals.set(name, current);
-  }
-  const lowStockProducts = products
-    .filter(row => numeric(row.quantity) <= numeric(row.low_stock_threshold))
-    .slice(0, 20)
-    .map(row => ({
-      name: String(row.name || "Produit").slice(0, 80),
-      quantity: numeric(row.quantity),
-      threshold: numeric(row.low_stock_threshold),
-    }));
-
   const businessSummary = {
     reporting_window_days: 90,
-    currency: String(settingsResult.data?.currency_label || "FCFA").slice(0, 12),
+    currency,
     sales: {
-      count: sales.length,
+      count: salesCount,
       total_amount: salesTotal,
-      average_amount: sales.length ? Math.round(salesTotal / sales.length) : 0,
-      by_payment_method: aggregateBy(sales, row => String(row.payment_method || "Non précisé"), row => numeric(row.amount)),
+      average_amount: salesCount ? Math.round(salesTotal / salesCount) : 0,
+      by_payment_method: sortedAggregates(paymentTotals),
       best_selling_products: Array.from(productTotals.values())
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 10),
     },
     expenses: {
-      count: expenses.length,
+      count: expenseCount,
       total_amount: expenseTotal,
-      by_category: aggregateBy(expenses, row => String(row.category || "Autres"), row => numeric(row.amount)),
+      by_category: sortedAggregates(expenseTotals),
     },
     credits: {
-      open_count: credits.filter(row => row.status !== "paid").length,
-      outstanding_amount: credits.reduce((sum, row) => sum + numeric(row.remaining_amount), 0),
-      issued_amount_last_90_days: credits
-        .filter(row => String(row.created_at || "") >= startDate)
-        .reduce((sum, row) => sum + numeric(row.initial_amount), 0),
+      total_count: creditCount,
+      open_count: openCreditCount,
+      outstanding_amount: outstandingAmount,
+      issued_amount_last_90_days: issuedAmountLast90Days,
     },
     inventory: {
-      product_count: products.length,
-      units_in_stock: products.reduce((sum, row) => sum + numeric(row.quantity), 0),
-      low_stock_count: products.filter(row => numeric(row.quantity) <= numeric(row.low_stock_threshold)).length,
+      product_count: productCount,
+      units_in_stock: unitsInStock,
+      low_stock_count: lowStockCount,
       low_stock_products: lowStockProducts,
     },
   };

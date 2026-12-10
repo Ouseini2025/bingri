@@ -37,8 +37,22 @@ Deno.serve(async request => {
 
     const projectUrl = Deno.env.get("SUPABASE_URL");
     const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!projectUrl || !serviceRole) {
+    const configuredRedirect = Deno.env.get("BINGRI_AUTH_REDIRECT_URL")?.trim();
+    if (!projectUrl || !serviceRole || !configuredRedirect) {
       return jsonResponse({ ok: false, error: "Fonction d’invitation non configurée côté serveur Supabase." }, 503);
+    }
+
+    let redirectTo: string;
+    try {
+      const url = new URL(configuredRedirect);
+      const isSecure = url.protocol === "https:";
+      const isLocalDevelopment = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+      if ((!isSecure && !isLocalDevelopment) || url.username || url.password || url.search || url.hash) {
+        throw new Error("invalid_redirect_url");
+      }
+      redirectTo = url.toString();
+    } catch {
+      return jsonResponse({ ok: false, error: "URL de retour d’invitation invalide côté serveur." }, 503);
     }
 
     const admin = createClient(projectUrl, serviceRole, {
@@ -46,6 +60,7 @@ Deno.serve(async request => {
     });
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
       data: { full_name: fullName },
+      redirectTo,
     });
     if (error || !data.user) {
       console.error("Bingri invite failed:", error?.message || "No user returned");

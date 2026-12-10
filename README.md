@@ -4,11 +4,11 @@ Bingri est une PWA de gestion pour une petite ou moyenne entreprise : produits e
 
 ## État actuel
 
-Le code est sur la branche locale `work/bingri-foundation`. Le projet Supabase de **recette** `Bingri-Recette` a été créé le 5 décembre 2026 dans la région `eu-west-1` (plan Free), référence `xgrmiigidmvrktdgzvyf`.
+Le code est sur la branche locale `work/bingri-foundation`. Les changements de cette séquence restent locaux : aucun commit, push ou déploiement Pages n’a été effectué, et aucune configuration Supabase distante n’a été modifiée. Le projet Supabase de **recette** `Bingri-Recette` a été créé le 5 décembre 2026 dans la région `eu-west-1` (plan Free), référence `xgrmiigidmvrktdgzvyf`.
 
-La migration `supabase/migrations/20261205161433_bingri_sme_core_20261205.sql` a été appliquée au projet et vérifiée : les huit tables métier/profil attendues sont présentes avec RLS activé, et les RPC métier sont installées. Les Edge Functions `invite-member`, `manage-member` et `accept-invitation` sont actives avec vérification JWT. L’authentification e-mail est activée, les inscriptions publiques sont désactivées et l’adresse de redirection autorisée est actuellement limitée à `http://localhost:8000/**`.
+La migration `supabase/migrations/20261205161433_bingri_sme_core_20261205.sql` a été appliquée au projet et vérifiée : les huit tables métier/profil attendues sont présentes avec RLS activé, et les RPC métier sont installées. À l’état observé lors de l’audit, les Edge Functions `invite-member`, `manage-member` et `accept-invitation` étaient actives avec vérification JWT; les changements locaux décrits ci-dessous ne sont pas déployés. L’authentification e-mail est activée, les inscriptions publiques sont désactivées et la redirection autorisée est limitée à `http://localhost:8000/**`. Aucun SMTP personnalisé de production n’est configuré.
 
-Un compte administrateur actif avec e-mail confirmé est maintenant présent : le bootstrap a été exécuté et le compte vérifié dans Supabase. Le frontend local pointe désormais sur ce projet avec une clé API publishable. **Ce qui reste à faire :** configurer un SMTP de production pour les invitations, ajouter l’URL Pages finale aux redirections Auth, définir les variables publiques GitHub Actions, puis réaliser la recette navigateur. Aucun commit, push ni déploiement GitHub Pages n’a été exécuté. Les fichiers locaux restent à valider avant production.
+Un compte administrateur actif avec e-mail confirmé est présent : le bootstrap a été exécuté et le compte vérifié dans Supabase. Le frontend local pointe sur ce projet avec une clé API publishable. La nouvelle version locale de `invite-member` exige la variable d’environnement `BINGRI_AUTH_REDIRECT_URL`; elle n’est pas configurée à distance. **Avant toute mise en service :** configurer le SMTP, ajouter le retour Pages exact aux URL Auth autorisées, définir cette variable pour la fonction d’invitation, renseigner les variables publiques GitHub Actions, puis réaliser la recette navigateur. Les URL de production ne sont pas devinées ni ajoutées automatiquement.
 
 Le mot de passe de base de données créé lors du provisionnement n’est pas conservé dans le dépôt. Si un accès direct par CLI est nécessaire, réinitialiser ce mot de passe depuis le tableau de bord Supabase et le conserver dans un gestionnaire de mots de passe.
 
@@ -28,10 +28,11 @@ L’ancienne base navigateur `PMEManagerDB` n’est ni importée ni effacée aut
 ## Prochaines étapes de configuration
 
 1. **Terminé :** le premier compte Auth a été confirmé et promu administrateur par `supabase/setup/first-admin.sql`. Le script ne doit pas être relancé.
-2. Configurer un SMTP fiable pour les invitations de collaborateurs. Ajouter ensuite l’URL GitHub Pages définitive dans la liste des redirections Auth ; pour les tests locaux, `http://localhost:8000/**` est déjà autorisé.
+2. Configurer un SMTP fiable pour les invitations et les réinitialisations de mot de passe. Dans Supabase Auth, ajouter aux URL de redirection autorisées le chemin GitHub Pages exact (y compris le sous-chemin du dépôt). Le formulaire de récupération redirige vers la page courante; l’invitation utilise `BINGRI_AUTH_REDIRECT_URL`, à définir côté Edge Function avec une URL HTTPS autorisée. Pour le développement local, le projet autorise actuellement `http://localhost:8000/**`.
 3. **Terminé pour les tests locaux :** `frontend/js/supabase-config.js` contient l’URL du projet de recette et une clé API **publishable**. Cette clé est faite pour être publique ; ne jamais mettre une clé `secret` ou `service_role` dans le frontend.
 4. Dans les Variables Actions du dépôt GitHub, renseigner `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`. Le workflow `.github/workflows/deploy.yml` génère alors la configuration publique dans l’artefact Pages. Aucun workflow n’a encore été lancé.
-5. Tester avec le compte administrateur et un compte invité : rôles/RLS, invitations, produits, clients, ventes/stock, crédits/versements, dépenses, conflits de modification et saisies hors ligne.
+5. Tester avec le compte administrateur et un compte invité : rôles/RLS, invitations, récupération de mot de passe, produits, clients, ventes/stock, crédits/versements, dépenses, conflits de modification et saisies hors ligne.
+6. Après validation des migrations et des secrets côté Supabase, déployer explicitement les Edge Functions concernées. Le workflow Pages n’effectue pas ce déploiement; voir les instructions spécifiques dans `supabase/functions/business-assistant/README.md`.
 
 La migration distante a été enregistrée sous la version `20261205161433` et son nom correspond au préfixe du fichier local. Si la CLI Supabase est utilisée, lier le projet puis vérifier la synchronisation avant d’appliquer d’autres migrations :
 
@@ -51,7 +52,7 @@ python3 -m http.server 8000
 
 ## Vérifications disponibles
 
-Depuis la racine du dépôt :
+Depuis la racine du dépôt, les vérifications utilisées localement et en CI sont :
 
 ```bash
 python3 frontend/tests/verify_frontend.py
@@ -60,10 +61,15 @@ node --check frontend/js/supabase-api.js
 node --check frontend/js/supabase-data.js
 node --check frontend/js/supabase-config.js
 node --check frontend/service-worker.js
+deno task check:functions
+npm ci
+npm audit --audit-level=high
+npx playwright install chromium
+npm run test:e2e
 git diff --check
 ```
 
-Le script Python vérifie les références PWA, la syntaxe JavaScript si Node.js est présent, des invariants statiques RLS/RPC, la configuration publique et plusieurs flux UI. Ces contrôles ne remplacent pas une recette navigateur complète ; l’authentification et les fonctions n’ont pas encore été exercées avec un véritable administrateur/invité. La migration a été analysée grammaticalement avec `pglast` avant son application, puis les tables/RLS/RPC ont été vérifiées sur le projet de recette.
+Le script Python vérifie les références PWA, la syntaxe JavaScript si Node.js est présent, des invariants statiques RLS/RPC, la configuration publique et plusieurs flux UI. `deno task check:functions` vérifie les Edge Functions sans les déployer; Playwright couvre les parcours navigateur locaux. Lors de la dernière validation de ce worktree, 89 contrôles statiques, 28 tests Playwright et la vérification Deno ont réussi; `npm ci` a signalé zéro vulnérabilité. Cela ne remplace pas une recette Auth avec un administrateur et un invité réels, un test de migration PostgreSQL, ni une validation du déploiement Pages. La migration principale a été analysée avec `pglast` avant son application, puis les tables/RLS/RPC ont été vérifiées sur le projet de recette.
 
 ## Structure
 
@@ -76,4 +82,6 @@ Le script Python vérifie les références PWA, la syntaxe JavaScript si Node.js
 - `supabase/functions/` — Edge Functions source pour invitations, comptes et activation.
 - `supabase/setup/first-admin.sql` — bootstrap contrôlé du premier administrateur.
 - `frontend/tests/verify_frontend.py` — contrôles statiques locaux et CI.
-- `.github/workflows/deploy.yml` — validation puis déploiement Pages, non exécuté dans cette étape.
+- `tests/bingri.spec.js`, `playwright.config.js` et `package.json` — tests Chromium locaux et tâche `npm run test:e2e`.
+- `deno.json`, `deno.lock` — versions verrouillées et contrôle TypeScript des Edge Functions via `deno task check:functions`.
+- `.github/workflows/deploy.yml` — CI statique, Deno et Playwright avant le déploiement Pages; aucun run GitHub Actions ni déploiement n’a été lancé.

@@ -351,7 +351,7 @@
 
   async function getAllProducts() {
     try {
-      const rows = await api.select("products", { select: "id,name,reference,purchase_price,selling_price,quantity,low_stock_threshold,created_at,updated_at", order: "name.asc", limit: "1000" });
+      const rows = await api.selectAll("products", { select: "id,name,reference,purchase_price,selling_price,quantity,low_stock_threshold,created_at,updated_at", order: "name.asc,id.asc" });
       const data = await mergePending("products", rows.map(mapProduct));
       await cacheReplace("products", data);
       return data;
@@ -363,7 +363,7 @@
 
   async function getAllClients() {
     try {
-      const rows = await api.select("clients", { select: "id,name,phone,email,notes,created_at,updated_at", order: "name.asc", limit: "1000" });
+      const rows = await api.selectAll("clients", { select: "id,name,phone,email,notes,created_at,updated_at", order: "name.asc,id.asc" });
       const data = await mergePending("clients", rows.map(mapClient));
       await cacheReplace("clients", data);
       return data;
@@ -375,7 +375,7 @@
 
   async function getAllSales() {
     try {
-      const rows = await api.select("sales", { select: "id,client_id,client_name,product_id,product_name,quantity,unit_price,amount,payment_method,occurred_at,recorded_at,updated_at", order: "occurred_at.desc", limit: "1000" });
+      const rows = await api.selectAll("sales", { select: "id,client_id,client_name,product_id,product_name,quantity,unit_price,amount,payment_method,occurred_at,recorded_at,updated_at", order: "occurred_at.desc,id.desc" });
       const data = await mergePending("sales", rows.map(mapSale));
       await cacheReplace("sales", data);
       return data;
@@ -388,8 +388,8 @@
   async function getAllCredits() {
     try {
       const [creditRows, paymentRows] = await Promise.all([
-        api.select("credits", { select: "id,sale_id,client_id,client_name,initial_amount,paid_amount,remaining_amount,status,created_at,updated_at", order: "created_at.desc", limit: "1000" }),
-        api.select("credit_payments", { select: "id,credit_id,amount,occurred_at,recorded_at", order: "occurred_at.desc", limit: "3000" }),
+        api.selectAll("credits", { select: "id,sale_id,client_id,client_name,initial_amount,paid_amount,remaining_amount,status,created_at,updated_at", order: "created_at.desc,id.desc" }),
+        api.selectAll("credit_payments", { select: "id,credit_id,amount,occurred_at,recorded_at", order: "occurred_at.desc,id.desc" }),
       ]);
       const grouped = new Map();
       for (const payment of paymentRows) {
@@ -407,7 +407,7 @@
 
   async function getAllExpenses() {
     try {
-      const rows = await api.select("expenses", { select: "id,description,category,amount,expense_date,created_at,updated_at", order: "expense_date.desc,created_at.desc", limit: "1000" });
+      const rows = await api.selectAll("expenses", { select: "id,description,category,amount,expense_date,created_at,updated_at", order: "expense_date.desc,created_at.desc,id.desc" });
       const data = await mergePending("expenses", rows.map(mapExpense));
       await cacheReplace("expenses", data);
       return data;
@@ -510,7 +510,7 @@
   }
 
   async function getAllTeamMembers() {
-    return api.select("profiles", { select: "id,email,full_name,role,is_active,created_at,invited_at", order: "full_name.asc", limit: "500" });
+    return api.selectAll("profiles", { select: "id,email,full_name,role,is_active,created_at,invited_at", order: "full_name.asc,id.asc" });
   }
 
   function salePayload(sale) {

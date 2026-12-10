@@ -8,12 +8,53 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     await expect(page.getByRole('heading', { name: 'Connexion à Bingri' })).toBeVisible();
     await expect(page.locator('#auth-gate')).toBeVisible();
     await expect(page.locator('#app-shell')).toBeHidden();
-    await expect(page.getByLabel('Adresse e-mail')).toHaveAttribute('type', 'email');
+    await expect(page.locator('#login-email')).toHaveAttribute('type', 'email');
     await expect(page.locator('#login-email')).toHaveAttribute('required', '');
     await expect(page.locator('#login-password')).toHaveAttribute('required', '');
-    await expect(page.locator('#invite-form')).toBeHidden();
+    await expect(page.locator('#password-form')).toBeHidden();
+    await expect(page.locator('#reset-form')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Mot de passe oublié ?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
     await expect(page.getByRole('button', { name: /créer un compte|s’inscrire/i })).toHaveCount(0);
+  });
+
+  test('lit toutes les pages et ignore les limites ponctuelles fournies par un appelant', async ({ page }) => {
+    await page.goto('/');
+    const result = await page.evaluate(async () => {
+      const client = window.BingriSupabase.client;
+      const originalRequest = client.request;
+      const source = Array.from({ length: 1207 }, (_, index) => ({ id: `row-${index}` }));
+      const requests = [];
+      client.request = async path => {
+        const params = new URL(path, window.location.href).searchParams;
+        const offset = Number(params.get('offset'));
+        const limit = Number(params.get('limit'));
+        requests.push({ offset, limit });
+        return source.slice(offset, offset + limit);
+      };
+      try {
+        const rows = await client.selectAll('sales', {
+          select: 'id', order: 'id.asc', limit: '1', offset: '900',
+        }, 500);
+        return { count: rows.length, first: rows[0].id, last: rows.at(-1).id, requests };
+      } finally {
+        client.request = originalRequest;
+      }
+    });
+
+    expect(result.count).toBe(1207);
+    expect(result.first).toBe('row-0');
+    expect(result.last).toBe('row-1206');
+    expect(result.requests).toEqual([
+      { offset: 0, limit: 500 },
+      { offset: 500, limit: 500 },
+      { offset: 1000, limit: 500 },
+    ]);
+  });
+
+  test('ne montre pas de graphique de ventes avec des valeurs fictives', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.sales-panel, .chart, #chart-period, #chart-total-value')).toHaveCount(0);
   });
 
   test('adapte la composition de connexion aux écrans larges et mobiles', async ({ page }) => {
@@ -34,6 +75,125 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     expect(documentWidth).toBe(390);
     await expect(page.locator('#login-form')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
+  });
+
+  test('demande un lien de réinitialisation avec un retour local et un message non énumérant', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => {
+      const client = window.BingriSupabase.client;
+      client.request = async (path, options) => {
+        window.passwordResetRequest = { path, options };
+        return null;
+      };
+    });
+
+    await page.locator('#login-email').fill(' Membre@exemple.test ');
+    await page.getByRole('button', { name: 'Mot de passe oublié ?' }).click();
+    await expect(page.locator('#reset-form')).toBeVisible();
+    await expect(page.locator('#reset-email')).toHaveValue('Membre@exemple.test');
+    await page.getByRole('button', { name: 'Envoyer le lien' }).click();
+    await expect(page.locator('#reset-status')).toHaveText(/Si cette adresse correspond à un compte/);
+
+    const request = await page.evaluate(() => window.passwordResetRequest);
+    const redirectTo = new URLSearchParams(request.path.split('?')[1]).get('redirect_to');
+    expect(request.path).toMatch(/^\/auth\/v1\/recover\?/);
+    expect(request.options.method).toBe('POST');
+    expect(request.options.body).toEqual({ email: 'membre@exemple.test' });
+    expect(redirectTo).toBe(`${new URL(page.url()).origin}${new URL(page.url()).pathname}`);
+
+    await page.evaluate(() => {
+      window.BingriSupabase.client.request = async () => {
+        throw Object.assign(new Error('email rate limit'), { status: 429, code: 'rate_limited' });
+      };
+    });
+    await page.getByRole('button', { name: 'Envoyer le lien' }).click();
+    await expect(page.locator('#reset-status')).toHaveText('Impossible d’envoyer le lien pour le moment. Réessaie plus tard.');
+    await expect(page.locator('#reset-status')).not.toContainText('rate limit');
+  });
+
+  test('reconnaît un lien recovery comme réinitialisation, pas comme invitation', async ({ page }) => {
+    await page.route(/\/auth\/v1\/user$/, route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'recovery-user', email: 'membre@exemple.test' }),
+    }));
+    await page.route(/\/rest\/v1\/profiles(?:\?.*)?$/, route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{
+        id: 'recovery-user', email: 'membre@exemple.test', full_name: 'Membre',
+        role: 'employee', is_active: true,
+      }]),
+    }));
+
+    await page.goto('/#access_token=test-token&refresh_token=test-refresh&type=recovery');
+    await expect(page.locator('#password-form')).toBeVisible();
+    await expect(page.locator('#auth-title')).toHaveText('Réinitialiser le mot de passe');
+    await expect(page.locator('#password-submit')).toHaveText('Enregistrer le mot de passe');
+    await expect(page.locator('#login-form')).toBeHidden();
+
+    await page.evaluate(() => {
+      const client = window.BingriSupabase.client;
+      const user = { id: 'recovery-user', email: 'membre@exemple.test' };
+      client.setPassword = async password => { window.updatedPassword = password; };
+      client.currentUser = async () => user;
+      client.select = async table => table === 'profiles'
+        ? [{ id: user.id, email: user.email, full_name: 'Membre', role: 'employee', is_active: true }]
+        : table === 'company_settings'
+          ? [{ id: 1, company_name: 'Bingri', currency_label: 'FCFA' }]
+          : [];
+      const originalRequest = client.request.bind(client);
+      client.request = async (path, options) => {
+        window.authFunctionCalls = [...(window.authFunctionCalls || []), path];
+        return originalRequest(path, options);
+      };
+    });
+    await page.locator('#password-new').fill('NouveauMotDePasse123!');
+    await page.locator('#password-confirm').fill('NouveauMotDePasse123!');
+    await page.locator('#password-submit').click();
+    await expect(page.locator('#app-shell')).toBeVisible();
+
+    const completion = await page.evaluate(() => ({
+      password: window.updatedPassword,
+      invitationCalls: (window.authFunctionCalls || []).filter(path => path.includes('/functions/v1/accept-invitation')),
+    }));
+    expect(completion.password).toBe('NouveauMotDePasse123!');
+    expect(completion.invitationCalls).toEqual([]);
+  });
+
+  test('signale un callback recovery expiré sans exposer le détail du fournisseur', async ({ page }) => {
+    await page.goto('/#error=access_denied&error_code=otp_expired&error_description=Email+link+expired&type=recovery');
+    await expect(page.locator('#config-message')).toBeVisible();
+    await expect(page.locator('#config-message')).toHaveText('Ce lien de réinitialisation est invalide ou expiré. Demande un nouveau lien.');
+    await expect(page.locator('#config-message')).not.toContainText('otp_expired');
+  });
+
+  test('limite le cache hors ligne à un profil récent et à l’utilisateur de la session', async ({ page }) => {
+    await page.goto('/');
+    const result = await page.evaluate(() => {
+      const userId = 'offline-user';
+      const payload = btoa(JSON.stringify({ sub: userId })).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
+      window.BingriSupabase.client.saveSession({
+        access_token: `e30.${payload}.signature`, refresh_token: 'refresh-token', expires_at: 0,
+      });
+      const profile = {
+        id: userId, role: 'employee', is_active: true,
+        lastVerifiedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(profile));
+      const freshProfile = readVerifiedProfileCache();
+
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ ...profile, id: 'other-user' }));
+      const mismatchedProfile = readVerifiedProfileCache();
+
+      localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({
+        ...profile, lastVerifiedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+      }));
+      const expiredProfile = readVerifiedProfileCache();
+      return { fresh: freshProfile?.id || null, mismatched: mismatchedProfile, expired: expiredProfile };
+    });
+
+    expect(result).toEqual({ fresh: 'offline-user', mismatched: null, expired: null });
   });
 
   test('affiche une notification de sauvegarde accessible et dismissible', async ({ page }) => {
@@ -110,7 +270,10 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     await page.goto('/');
     await page.evaluate(async () => {
       document.querySelector('#app-shell').hidden = false;
-      window.getAllSales = async () => [{ id: 'csv-sale', date: '2026-12-02T12:00:00.000Z', amount: 2500, productId: 'rice', productName: 'Riz', quantity: 1, payment: 'Espèces', client: 'Client A' }];
+      window.getAllSales = async () => [
+        { id: 'csv-sale', date: '2026-12-02T12:00:00.000Z', amount: 2500, productId: 'rice', productName: 'Riz', quantity: 1, payment: 'Espèces', client: '=HYPERLINK("https://example.test","Ouvrir")' },
+        { id: 'csv-sale-whitespace', date: '2026-12-02T12:30:00.000Z', amount: 100, productId: 'rice', productName: 'Riz', quantity: 1, payment: 'Espèces', client: '\u2003=1+1' },
+      ];
       window.getAllExpenses = async () => [{ id: 'csv-expense', date: '2026-12-02T12:00:00.000Z', amount: 500, category: 'Transport', description: 'Course' }];
       window.getAllProducts = async () => [];
       window.getAllCredits = async () => [];
@@ -129,6 +292,9 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     expect(csv).toContain('Riz');
     expect(csv).toContain('Course');
     expect(csv).toContain('Confirmée');
+    expect(csv).toContain(`"'=HYPERLINK(""https://example.test"",""Ouvrir"")"`);
+    expect(csv).toContain(`"'${String.fromCodePoint(0x2003)}=1+1"`);
+    expect(csv).not.toContain('"=HYPERLINK');
   });
 
   test('permet de poser une question à l’assistant et affiche sa réponse sans HTML interprété', async ({ page }) => {
@@ -171,7 +337,7 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     const workerState = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.ready;
       const cacheNames = await caches.keys();
-      const cache = await caches.open('bingri-v9');
+      const cache = await caches.open('bingri-v10');
       const cachedPaths = (await cache.keys()).map((request) => new URL(request.url).pathname);
       return {
         active: Boolean(registration.active),
@@ -181,9 +347,10 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     });
 
     expect(workerState.active).toBeTruthy();
-    expect(workerState.cacheNames).toContain('bingri-v9');
+    expect(workerState.cacheNames).toContain('bingri-v10');
     expect(workerState.cachedPaths).toContain('/index.html');
     expect(workerState.cachedPaths).toContain('/css/style.css');
+    expect(workerState.cachedPaths).toContain('/js/supabase-config.js');
   });
 
   test('remplace le cache précédent pour diffuser les corrections aux PWA installées', async ({ page }) => {
@@ -197,8 +364,24 @@ test.describe('Bingri — vérifications navigateur de la PWA', () => {
     await page.goto('/');
     await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
     const cacheNames = await page.evaluate(() => caches.keys());
-    expect(cacheNames).toContain('bingri-v9');
+    expect(cacheNames).toContain('bingri-v10');
     expect(cacheNames).not.toContain('bingri-v8');
+  });
+
+  test('sert la configuration Supabase en cache après le passage hors ligne', async ({ page, context }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
+
+    try {
+      await context.setOffline(true);
+      const source = await page.evaluate(async () => {
+        const response = await fetch('./js/supabase-config.js');
+        return response.ok ? response.text() : '';
+      });
+      expect(source).toContain('window.BINGRI_SUPABASE_CONFIG');
+    } finally {
+      await context.setOffline(false);
+    }
   });
 
   test('sert la page de connexion depuis le cache après une première visite hors ligne', async ({ page, context }) => {

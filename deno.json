@@ -1,0 +1,6 @@
+{
+  "nodeModulesDir": "auto",
+  "tasks": {
+    "check:functions": "deno check --lock=deno.lock --frozen-lockfile supabase/functions/_shared/http.ts supabase/functions/accept-invitation/index.ts supabase/functions/business-assistant/index.ts supabase/functions/invite-member/index.ts supabase/functions/manage-member/index.ts"
+  }
+}

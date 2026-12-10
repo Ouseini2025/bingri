@@ -1,6 +1,7 @@
-const CACHE_VERSION = "v9";
+const CACHE_VERSION = "v10";
 const CACHE_NAME = `bingri-${CACHE_VERSION}`;
 const LEGACY_PREFIXES = ["pme-manager-", "bingri-"];
+const SUPABASE_CONFIG_URL = new URL("./js/supabase-config.js", self.location.href).href;
 
 const APP_SHELL = [
   "./",
@@ -40,6 +41,19 @@ self.addEventListener("fetch", event => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  if (url.href === SUPABASE_CONFIG_URL) {
+    event.respondWith(
+      fetch(request).then(async response => {
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      }).catch(async () => (await caches.match(request)) || Response.error())
+    );
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(

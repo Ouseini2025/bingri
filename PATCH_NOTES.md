@@ -1,41 +1,41 @@
-# Bingri — fondation PME et recette Supabase
+# Bingri — état des changements locaux
 
-## Travail local
+## Changements réalisés
 
-Branche `work/bingri-foundation`. Les changements locaux ne sont pas commités, poussés ni publiés sur GitHub Pages.
+Les modifications sont dans le worktree de `work/bingri-foundation`. Aucun commit, push, déploiement Pages ou changement Supabase distant n’a été effectué.
 
-- PWA Bingri conservant le périmètre commercial PME : produits/stock, clients, ventes, crédits, versements, dépenses, paramètres et équipe. Les modules présence, QR et tâches restent hors périmètre.
-- Auth Supabase par e-mail/mot de passe, profils actifs, rôles, acceptation d’invitation et configuration publique séparée des secrets.
-- RLS pour l’espace d’une entreprise partagée. Les utilisateurs actifs créent/modifient les données métier par les voies prévues ; seuls les administrateurs gèrent les paramètres et les comptes. Aucune suppression métier n’est accordée.
-- RPC transactionnelles de vente et de paiement idempotentes ; l’édition de vente contrôle la version, le stock disponible et les remboursements déjà reçus.
-- Les modifications produit/client/dépense et vente utilisent les horodatages serveur pour éviter d’écraser silencieusement une modification concurrente.
-- File hors ligne locale associée à l’utilisateur : opérations en attente clairement signalées, exclues des totaux tant que le serveur ne les confirme pas, et conflits/refus restaurent la version confirmée.
-- Édition de dépenses réparée ; édition de vente ajoutée au flux UI et à la RPC serveur.
-- Libellé monétaire configurable, export JSON non destructif de l’ancienne `PMEManagerDB`.
-- Refonte visuelle du shell et des composants partagés : suppression du bloc d’override qui aplatissait les rayons/ombres, hiérarchie plus lisible, navigation latérale premium, cartes KPI/panneaux modernes, formulaires, auth et styles responsive/dark harmonisés. Les flux métier existants restent en place.
-- Ajout au tableau de bord d’un accordéon natif et accessible expliquant les indicateurs confirmés, le stock et les données historiques.
-- Service Worker passé à `v6` pour invalider l’ancien cache de styles.
-- README et contrôles statiques actualisés.
+- Les lectures métier du frontend et les agrégats de l’assistant IA parcourent les résultats Supabase par pages ordonnées, sous les règles RLS de l’utilisateur.
+- Les formulaires Auth couvrent la demande de réinitialisation, le callback `recovery` distinct de l’invitation et la mise à jour du mot de passe. Le message de demande de récupération n’indique pas si l’adresse existe.
+- La nouvelle version locale de `invite-member` exige `BINGRI_AUTH_REDIRECT_URL` côté Edge Function et refuse une URL non sécurisée ou mal formée. Cette variable n’a pas été configurée à distance.
+- Le cache de profil hors ligne est limité au sujet de la session, à un profil actif et à sept jours; il n’est enregistré qu’après vérification en ligne.
+- Le Service Worker est à `bingri-v10` et sert `supabase-config.js` du réseau, avec fallback cache hors ligne.
+- Les cellules CSV neutralisent les débuts de formule. Le graphique de ventes avec valeurs fictives a été retiré, de même que ses styles CSS désormais inutilisés.
+- Le workflow GitHub valide le frontend, vérifie les Edge Functions avec Deno, audite npm et exécute les tests Playwright avant Pages. Les Actions tierces sont épinglées par SHA; l’accès Pages est limité au job de déploiement.
+- `deno.json`/`deno.lock` fournissent une tâche `check:functions`; `npm run test:e2e` exécute la suite Chromium, dont les régressions pagination >1 000 lignes, rapports confirmés, Auth recovery, cache hors ligne et export CSV.
 
 ## Projet Supabase distant de recette
 
-- `Bingri-Recette`, Free, région `eu-west-1`, project ref `xgrmiigidmvrktdgzvyf`.
-- Migration `20261205161433_bingri_sme_core_20261205` appliquée et enregistrée dans l’historique. Tables attendues, RLS, RPC de vente, d’édition, de paiement et paramètres vérifiés par requête cataloguée.
-- Edge Functions `invite-member`, `manage-member`, `accept-invitation` déployées/actives, avec JWT obligatoire.
-- Auth e-mail activée, inscriptions publiques désactivées, confirmations e-mail exigées. URL de site/redirect autorisée pour l’instant : `http://localhost:8000`.
-- Le bootstrap administrateur a réussi ; une vérification distante confirme exactement un compte admin actif dont l’e-mail est confirmé. Le frontend local est relié au projet via son URL et une clé publishable publique (aucun secret privilégié dans le frontend).
+- Projet `Bingri-Recette`, région `eu-west-1`, référence `xgrmiigidmvrktdgzvyf`.
+- Lors de l’audit, la migration principale et les huit tables RLS/RPC avaient été vérifiées; les fonctions `invite-member`, `manage-member` et `accept-invitation` étaient actives avec JWT obligatoire.
+- L’inscription publique est désactivée. La liste de redirections Auth observée n’autorise que `http://localhost:8000/**`; aucun SMTP personnalisé de production n’est configuré.
+- Le compte administrateur de recette est déjà initialisé et confirmé. La clé de base de données n’est pas conservée dans le dépôt.
+- Les versions locales modifiées de `invite-member` et `business-assistant` ne sont pas déployées. Aucune migration, aucun secret ni aucune configuration distante n’ont été modifiés pour ce patch.
 
-## À terminer avant un déploiement
+## Vérifications locales effectuées
 
-- Créer le premier utilisateur Auth, confirmer son e-mail puis exécuter `supabase/setup/first-admin.sql` avec l’adresse réelle.
-- Configurer SMTP pour les invitations, puis la redirection Auth finale GitHub Pages.
-- Relier une clé publishable et l’URL Supabase aux Variables Actions `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY` ; déployer ensuite Pages.
-- Effectuer une recette navigateur réelle avec admin et invité. Les Edge Functions et flux Auth n’ont pas encore été invoqués avec un utilisateur.
-- Le mot de passe DB n’est pas conservé dans le dépôt ; réinitialiser depuis Supabase si un accès direct CLI est nécessaire.
+- `python3 frontend/tests/verify_frontend.py` : 89 contrôles statiques réussis.
+- `node --check` : cinq scripts frontend valides.
+- `npx --yes deno task check:functions` : vérification des Edge Functions réussie.
+- `npm ci` : installation réussie, zéro vulnérabilité signalée; `npm run test:e2e` : 28 tests Chromium réussis.
+- `git diff --check` : réussi.
 
-## Contrôles réalisés
+Aucun run GitHub Actions, test PostgreSQL/migration, test Auth avec un compte réel ni déploiement n’a été exécuté.
 
-- `python3 frontend/tests/verify_frontend.py` : 83 contrôles statiques réussis dans le worktree ; le script reste indépendant de l’environnement Supabase distant.
-- `node --check` sur les scripts frontend, `git diff --check` et analyse `pglast` réussis avant l’application distante.
-- Santé Supabase Auth/DB/REST vérifiée ; 8 tables avec RLS actif ; migration et fonctions référencées dans Supabase.
-- Pas de test navigateur complet, de scénario avec compte réel ou de déploiement Pages.
+## À résoudre avant la production
+
+1. Configurer le SMTP, l’URL Pages exacte dans les redirections Auth et `BINGRI_AUTH_REDIRECT_URL` côté Edge Function. Ne pas deviner l’URL de production.
+2. Définir `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY` dans les variables GitHub Actions avant un déploiement Pages.
+3. Pour l’assistant IA : appliquer/vérifier sa migration, définir `OPENAI_API_KEY` côté serveur et déployer explicitement la fonction après revue du diff.
+4. Réaliser la recette avec un administrateur et un invité; confirmer la règle métier des dates utilisée par les rapports et la RPC `p_occurred_at`.
+
+Les rapports restent à valider avec des données réelles. Les champs libres saisis à l’assistant sont envoyés à OpenAI; ne pas y inclure de données personnelles sensibles.

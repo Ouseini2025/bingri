@@ -9,8 +9,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -21,7 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Installer Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Installer Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.9.9
       - name: Vérifications statiques
         run: python3 frontend/tests/verify_frontend.py
       - name: Vérifier la syntaxe JavaScript
@@ -31,17 +38,31 @@ jobs:
           node --check frontend/js/supabase-data.js
           node --check frontend/js/supabase-config.js
           node --check frontend/service-worker.js
+      - name: Vérifier les Edge Functions
+        run: deno task check:functions
+      - name: Installer les dépendances de test
+        run: npm ci
+      - name: Auditer les dépendances npm
+        run: npm audit --audit-level=high
+      - name: Installer Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Tests navigateur Playwright
+        run: npm run test:e2e
 
   deploy:
     if: github.event_name != 'pull_request'
     needs: validate
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Injecter la configuration publique Supabase
         env:
           BINGRI_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -70,11 +91,11 @@ jobs:
           print("Configuration publique injectée dans l’artefact Pages (valeurs non affichées).")
           PY
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - name: Upload frontend artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: frontend
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

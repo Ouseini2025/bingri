@@ -14,13 +14,14 @@ const themeToggle = document.querySelector("#theme-toggle");
 const themeToggleIcon = document.querySelector("#theme-toggle-icon");
 const THEME_STORAGE_KEY = "bingri-theme";
 const PROFILE_CACHE_KEY = "bingri-verified-profile-v1";
+const MAX_OFFLINE_PROFILE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const supabase = window.BingriSupabase?.client;
 let activeUser = null;
 let activeProfile = null;
 let sessionMode = "signed-out";
 let pendingAuthType = null;
-let pendingInviteUser = null;
-let pendingInviteProfile = null;
+let pendingPasswordUser = null;
+let pendingPasswordProfile = null;
 let currentPage = "dashboard";
 let reportsSnapshot = null;
 let reportRange = null;
@@ -1241,7 +1242,15 @@ function exportReportCsv() {
     ].slice(1).sort((a, b) => a[0].localeCompare(b[0]));
     if (!rows.length) return showAppAlert("Aucune opération confirmée à exporter sur cette période.", "warning");
 
-    const csvField = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const csvField = value => {
+        const text = String(value ?? "");
+        const formulaSafeText = typeof value === "number" && Number.isFinite(value)
+            ? text
+            : /^[\s\uFEFF]*[=+\-@]/.test(text)
+                ? `'${text}`
+                : text;
+        return `"${formulaSafeText.replace(/"/g, '""')}"`;
+    };
     const csv = "\uFEFF" + [
         ["Date", "Type", "Détail", "Client / catégorie", "Quantité", "Mode de paiement", "Montant", "État"],
         ...rows,
@@ -1685,14 +1694,12 @@ async function updateDashboardMetrics(sales) {
     const creditsElement = document.querySelector("#metric-credit-total");
     const expensesElement = document.querySelector("#metric-expenses");
     const balanceElement = document.querySelector("#metric-balance");
-    const chartTotalElement = document.querySelector("#chart-total-value");
 
     if (revenueElement) revenueElement.innerHTML = `${formatAmount(totalRevenue)} <small class="currency-label">${escapeHTML(currencyLabel())}</small>`;
     if (salesCountElement) salesCountElement.textContent = confirmedSales.length;
     if (creditsElement) creditsElement.innerHTML = `${formatAmount(totalCredits)} <small class="currency-label">${escapeHTML(currencyLabel())}</small>`;
     if (expensesElement) expensesElement.innerHTML = `${formatAmount(totalExpenses)} <small class="currency-label">${escapeHTML(currencyLabel())}</small>`;
     if (balanceElement) balanceElement.innerHTML = `${formatAmount(commercialBalance)} <small class="currency-label">${escapeHTML(currencyLabel())}</small>`;
-    if (chartTotalElement) chartTotalElement.textContent = formatAmount(totalRevenue);
 }
 
 function computeMetrics({ sales, credits, expenses }) {
@@ -1858,8 +1865,17 @@ async function restoreSavedSales() {
 function readVerifiedProfileCache() {
     try {
         const value = JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || "null");
-        return value && value.id && value.is_active === true ? value : null;
-    } catch { return null; }
+        const verifiedAt = Date.parse(value?.lastVerifiedAt || "");
+        const age = Date.now() - verifiedAt;
+        const sessionUserId = supabase?.sessionUserId;
+        const isFresh = Number.isFinite(verifiedAt) && age >= 0 && age <= MAX_OFFLINE_PROFILE_AGE_MS;
+        if (value?.id && value.is_active === true && isFresh && value.id === sessionUserId) return value;
+        localStorage.removeItem(PROFILE_CACHE_KEY);
+        return null;
+    } catch {
+        try { localStorage.removeItem(PROFILE_CACHE_KEY); } catch { /* ignore */ }
+        return null;
+    }
 }
 
 function saveVerifiedProfileCache(profile) {
@@ -1877,11 +1893,45 @@ function saveVerifiedProfileCache(profile) {
 
 function setAuthMode(mode) {
     const loginForm = document.querySelector("#login-form");
-    const inviteForm = document.querySelector("#invite-form");
+    const resetForm = document.querySelector("#reset-form");
+    const passwordForm = document.querySelector("#password-form");
+    const resetLink = document.querySelector("#show-reset-form");
     const title = document.querySelector("#auth-title");
+    const intro = document.querySelector("#auth-intro");
+    const passwordTitle = document.querySelector("#password-form-title");
+    const passwordIntro = document.querySelector("#password-form-intro");
+    const passwordSubmit = document.querySelector("#password-submit");
+    const passwordMode = mode === "invite" || mode === "recovery";
+
     if (loginForm) loginForm.hidden = mode !== "login";
-    if (inviteForm) inviteForm.hidden = mode !== "invite";
-    if (title) title.textContent = mode === "invite" ? "Finaliser l’invitation" : "Connexion à Bingri";
+    if (resetForm) resetForm.hidden = mode !== "reset";
+    if (passwordForm) passwordForm.hidden = !passwordMode;
+    if (resetLink) resetLink.hidden = mode !== "login";
+    if (title) {
+        title.textContent = mode === "reset"
+            ? "Mot de passe oublié ?"
+            : mode === "invite"
+                ? "Finaliser l’invitation"
+                : mode === "recovery"
+                    ? "Réinitialiser le mot de passe"
+                    : "Connexion à Bingri";
+    }
+    if (intro) {
+        intro.textContent = mode === "reset"
+            ? "Saisis ton adresse e-mail pour recevoir un lien de réinitialisation."
+            : mode === "invite"
+                ? "Choisis un mot de passe pour terminer l’invitation de l’administrateur."
+                : mode === "recovery"
+                    ? "Choisis un nouveau mot de passe pour ton compte Bingri."
+                    : "Connecte-toi avec le compte créé par l’administrateur de ton entreprise.";
+    }
+    if (passwordTitle) passwordTitle.textContent = mode === "invite" ? "Activer votre compte" : "Choisir un nouveau mot de passe";
+    if (passwordIntro) {
+        passwordIntro.textContent = mode === "invite"
+            ? "Choisissez un mot de passe d’au moins 10 caractères pour terminer l’invitation."
+            : "Choisis un mot de passe d’au moins 10 caractères.";
+    }
+    if (passwordSubmit) passwordSubmit.textContent = mode === "invite" ? "Activer le compte" : "Enregistrer le mot de passe";
 }
 
 function showAuthMessage(message, type = "warning") {
@@ -1950,7 +2000,7 @@ async function activateAuthenticatedUser(user, profile, online, { goDashboard = 
     activeProfile = profile;
     sessionMode = online ? "online" : "offline";
     window.BingriRuntime = { userId: user.id, role: profile.role };
-    saveVerifiedProfileCache(profile);
+    if (online) saveVerifiedProfileCache(profile);
     document.querySelector("#auth-gate").hidden = true;
     document.querySelector("#app-shell").hidden = false;
     updateSessionHeader(online);
@@ -2044,20 +2094,38 @@ async function initializeApp() {
     try {
         pendingAuthType = await supabase.captureAuthSessionFromUrl();
     } catch (error) {
-        console.warn("Lien d’invitation non reconnu.", error);
-        showAuthMessage("Le lien d’invitation est invalide ou expiré. Demande une nouvelle invitation à l’administrateur.", "error");
+        console.warn("Lien d’authentification non reconnu.", error?.code || "callback_failed");
+        const message = error?.authType === "recovery"
+            ? "Ce lien de réinitialisation est invalide ou expiré. Demande un nouveau lien."
+            : error?.authType === "invite"
+                ? "Le lien d’invitation est invalide ou expiré. Demande une nouvelle invitation à l’administrateur."
+                : "Le lien d’authentification est invalide ou expiré. Demande un nouveau lien ou contacte l’administrateur.";
+        showAuthMessage(message, "error");
         return;
     }
 
-    if (pendingAuthType === "invite" || pendingAuthType === "recovery") {
+    if (pendingAuthType === "invite") {
         try {
-            pendingInviteUser = await supabase.currentUser();
-            pendingInviteProfile = await getProfileForInvitation(pendingInviteUser);
+            pendingPasswordUser = await supabase.currentUser();
+            pendingPasswordProfile = await getProfileForInvitation(pendingPasswordUser);
             setAuthMode("invite");
-            setFormStatus("#invite-status", "Choisis un mot de passe d’au moins 10 caractères pour terminer l’accès.", "");
+            setFormStatus("#password-status", "", "");
             return;
         } catch (error) {
             showAuthMessage(error.message || "Lien expiré. Contacte l’administrateur pour une nouvelle invitation.", "error");
+            return;
+        }
+    }
+
+    if (pendingAuthType === "recovery") {
+        try {
+            pendingPasswordUser = await supabase.currentUser();
+            pendingPasswordProfile = await getActiveProfile(pendingPasswordUser);
+            setAuthMode("recovery");
+            setFormStatus("#password-status", "", "");
+            return;
+        } catch (error) {
+            showAuthMessage(error.message || "Ce lien de réinitialisation est invalide ou expiré. Demande-en un nouveau.", "error");
             return;
         }
     }
@@ -2107,31 +2175,73 @@ document.querySelector("#login-form")?.addEventListener("submit", async event =>
     }
 });
 
-document.querySelector("#invite-form")?.addEventListener("submit", async event => {
+document.querySelector("#show-reset-form")?.addEventListener("click", () => {
+    const loginEmail = document.querySelector("#login-email");
+    const resetEmail = document.querySelector("#reset-email");
+    if (resetEmail) resetEmail.value = loginEmail?.value.trim() || "";
+    setFormStatus("#auth-status", "", "");
+    setFormStatus("#reset-status", "", "");
+    setAuthMode("reset");
+    resetEmail?.focus();
+});
+
+document.querySelector("#reset-back")?.addEventListener("click", () => {
+    setFormStatus("#reset-status", "", "");
+    setAuthMode("login");
+    document.querySelector("#login-email")?.focus();
+});
+
+document.querySelector("#reset-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!supabase?.isConfigured) return showAuthMessage("Supabase n’est pas configuré pour cet environnement.", "warning");
+    const form = event.currentTarget;
+    const release = lockFormSubmission(form);
+    if (!release) return;
+    setFormStatus("#reset-status", "Envoi de la demande…");
+    try {
+        const email = form.elements.email.value.trim().toLowerCase();
+        await supabase.requestPasswordReset(email);
+        setFormStatus(
+            "#reset-status",
+            "Si cette adresse correspond à un compte, un lien de réinitialisation sera envoyé.",
+            "success",
+        );
+    } catch (error) {
+        console.warn("Demande de réinitialisation refusée.", error?.status || error?.code || "request_failed");
+        setFormStatus("#reset-status", "Impossible d’envoyer le lien pour le moment. Réessaie plus tard.", "error");
+    } finally {
+        release();
+    }
+});
+
+document.querySelector("#password-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const password = form.elements.password.value;
     const confirmPassword = form.elements["password-confirm"].value;
-    const submit = document.querySelector("#invite-submit");
-    if (password.length < 10) return setFormStatus("#invite-status", "Choisis au moins 10 caractères.", "error");
-    if (password !== confirmPassword) return setFormStatus("#invite-status", "Les deux mots de passe ne correspondent pas.", "error");
-    if (!pendingInviteUser || !pendingInviteProfile) return setFormStatus("#invite-status", "Cette invitation n’est plus valide. Demande un nouveau lien.", "error");
-    submit.disabled = true;
-    setFormStatus("#invite-status", "Activation en cours…");
+    if (password.length < 10) return setFormStatus("#password-status", "Choisis au moins 10 caractères.", "error");
+    if (password !== confirmPassword) return setFormStatus("#password-status", "Les deux mots de passe ne correspondent pas.", "error");
+    if (!pendingPasswordUser || !pendingPasswordProfile || !["invite", "recovery"].includes(pendingAuthType)) {
+        return setFormStatus("#password-status", "Ce lien n’est plus valide. Demande un nouveau lien.", "error");
+    }
+
+    const release = lockFormSubmission(form);
+    if (!release) return;
+    setFormStatus("#password-status", "Enregistrement du mot de passe…");
     try {
         await supabase.setPassword(password);
-        await BingriData.acceptInvitation();
+        if (pendingAuthType === "invite") await BingriData.acceptInvitation();
         const user = await supabase.currentUser();
         const profile = await getActiveProfile(user);
         form.reset();
         pendingAuthType = null;
-        pendingInviteUser = null;
-        pendingInviteProfile = null;
+        pendingPasswordUser = null;
+        pendingPasswordProfile = null;
         await activateAuthenticatedUser(user, profile, true, { goDashboard: true });
     } catch (error) {
-        setFormStatus("#invite-status", error.message || "Impossible d’activer le compte.", "error");
+        setFormStatus("#password-status", error.message || "Impossible d’enregistrer le mot de passe.", "error");
     } finally {
-        submit.disabled = false;
+        release();
     }
 });
 
@@ -2450,42 +2560,6 @@ saleForm?.addEventListener("submit", async event => {
         release();
     }
 });
-
-// ==========================================
-// 6. GRAPHIQUE
-// ==========================================
-
-document.addEventListener("change", event => {
-    if (!event.target.matches("#chart-period")) return;
-
-    const chartPeriod = event.target;
-    const bars = document.querySelectorAll(".bar");
-
-    const monthlyHeights = [35, 53, 43, 72, 88];
-    const weeklyHeights = [30, 45, 65, 40, 90];
-
-    const selectedHeights = chartPeriod.value === "week"
-        ? weeklyHeights
-        : monthlyHeights;
-
-    bars.forEach((bar, index) => {
-        if (selectedHeights[index] !== undefined) {
-            bar.style.setProperty(
-                "--height",
-                `${selectedHeights[index]}%`
-            );
-        }
-    });
-
-    document.querySelectorAll(".chart-column span")
-        .forEach((label, index) => {
-            label.textContent = chartPeriod.value === "week"
-                ? ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven."][index]
-                : ["Juil.", "Août", "Sept.", "Oct.", "Nov."][index];
-        });
-});
-
-
 
 // ==========================================
 // 7. INITIALISATION
