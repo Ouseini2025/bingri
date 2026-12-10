@@ -35,6 +35,19 @@
     try { return JSON.parse(raw); } catch { return null; }
   }
 
+  function readTokenSubject(token) {
+    if (typeof token !== "string") return null;
+    const segment = token.split(".")[1];
+    if (!segment) return null;
+    try {
+      const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+      const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+      const payload = JSON.parse(new TextDecoder().decode(bytes));
+      return typeof payload.sub === "string" ? payload.sub : null;
+    } catch { return null; }
+  }
+
   class SupabaseApi {
     constructor() {
       this.baseUrl = typeof config.url === "string" ? config.url.replace(/\/+$/, "") : "";
@@ -68,7 +81,14 @@
       const url = new URL(window.location.href);
       const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
       let payload = null;
-      let authType = fragment.get("type");
+      let authType = fragment.get("type") || url.searchParams.get("type");
+      const callbackErrors = ["error", "error_code", "error_description"];
+      const hasCallbackError = callbackErrors.some(name => fragment.has(name) || url.searchParams.has(name));
+      if (hasCallbackError) {
+        const error = new ApiError("Lien d’authentification invalide ou expiré.", 400, "auth_callback_error");
+        error.authType = authType;
+        throw error;
+      }
 
       if (fragment.get("access_token") && fragment.get("refresh_token")) {
         payload = {
@@ -79,11 +99,16 @@
         };
       } else if (url.searchParams.get("token_hash") && url.searchParams.get("type")) {
         authType = url.searchParams.get("type");
-        payload = await this.request("/auth/v1/verify", {
-          method: "POST",
-          authenticated: false,
-          body: { token_hash: url.searchParams.get("token_hash"), type: authType },
-        });
+        try {
+          payload = await this.request("/auth/v1/verify", {
+            method: "POST",
+            authenticated: false,
+            body: { token_hash: url.searchParams.get("token_hash"), type: authType },
+          });
+        } catch (error) {
+          if (error && typeof error === "object") error.authType = authType;
+          throw error;
+        }
       }
 
       if (!payload?.access_token || !payload?.refresh_token) return null;
@@ -155,6 +180,42 @@
       return this.request("/auth/v1/user", { method: "PUT", body: { password } });
     }
 
+    async requestPasswordReset(email) {
+      const redirectTo = `${window.location.origin}${window.location.pathname}`;
+      const params = new URLSearchParams({ redirect_to: redirectTo });
+      return this.request(`/auth/v1/recover?${params.toString()}`, {
+        method: "POST",
+        authenticated: false,
+        body: { email },
+      });
+    }
+
+    async selectAll(table, query = {}, pageSize = 500) {
+      if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000) {
+        throw new ApiError("Taille de page invalide.", 0, "invalid_page_size");
+      }
+
+      const baseQuery = { ...query };
+      delete baseQuery.limit;
+      delete baseQuery.offset;
+
+      const rows = [];
+      let offset = 0;
+      while (true) {
+        const page = await this.select(table, {
+          ...baseQuery,
+          limit: String(pageSize),
+          offset: String(offset),
+        });
+        if (!Array.isArray(page)) {
+          throw new ApiError("Réponse de pagination invalide.", 502, "invalid_page_response");
+        }
+        rows.push(...page);
+        if (page.length < pageSize) return rows;
+        offset += page.length;
+      }
+    }
+
     async refreshSession() {
       if (!this.session?.refresh_token) throw new ApiError("Session expirée. Reconnecte-toi.", 401, "session_expired");
       if (this.refreshPromise) return this.refreshPromise;
@@ -218,6 +279,7 @@
 
     get isConfigured() { return this.configured; }
     get hasSession() { return Boolean(this.session?.access_token); }
+    get sessionUserId() { return readTokenSubject(this.session?.access_token); }
   }
 
   window.BingriSupabase = Object.freeze({ client: new SupabaseApi(), Error: ApiError });

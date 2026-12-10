@@ -1,6 +1,6 @@
 # Assistant IA Bingri
 
-Cette Edge Function appelle l’API OpenAI côté serveur et lit les données avec le JWT de l’utilisateur connecté, donc sous les règles RLS de Bingri. Elle ne transmet aucun nom, coordonnées ou note client; seuls des agrégats de ventes, dépenses et crédits ainsi qu’un résumé limité des produits et du stock sont envoyés au fournisseur IA.
+Cette Edge Function appelle l’API OpenAI côté serveur et lit les données avec le JWT de l’utilisateur connecté, donc sous les règles RLS de Bingri. Elle parcourt les résultats par pages de 500 lignes, agrège les ventes et dépenses des 90 derniers jours ainsi que les crédits et le stock, puis n’envoie que ce résumé au fournisseur IA. Les noms, coordonnées et notes des clients ne sont pas lus; les messages libres saisis par l’utilisateur sont toutefois transmis à OpenAI et ne doivent pas contenir de données personnelles sensibles.
 
 ## Configuration requise
 
@@ -13,7 +13,7 @@ Cette Edge Function appelle l’API OpenAI côté serveur et lit les données av
 supabase functions deploy business-assistant
 ```
 
-Le code local est prêt, mais aucun secret n’est créé, aucune migration n’est appliquée et aucune Edge Function n’est déployée par ce changement. Tant que ces trois éléments ne sont pas configurés côté Supabase, l’interface affiche une erreur explicite au premier envoi.
+Le workflow GitHub Pages ne déploie pas les Edge Functions. Après revue du diff, lier le CLI au bon projet, vérifier l’état des migrations, puis déployer explicitement la fonction avec la commande ci-dessus. Ne jamais déployer directement depuis un checkout non validé.
 
 ## Limites et données
 

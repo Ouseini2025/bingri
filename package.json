@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "description": "Bingri est une PWA de gestion pour une petite ou moyenne entreprise : produits et stocks, clients, ventes, crédits, versements, dépenses, paramètres d’entreprise et membres d’équipe. Le périmètre reste celui de cette application commerciale ; présence, QR et tâches ne sont pas inclus.",
   "main": "index.js",
-  "scripts": {},
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",

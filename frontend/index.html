@@ -61,7 +61,7 @@
         <div class="auth-card">
             <span class="eyebrow">ESPACE DE TRAVAIL</span>
             <h1 id="auth-title">Connexion à Bingri</h1>
-            <p class="auth-intro">Connecte-toi avec le compte créé par l’administrateur de ton entreprise.</p>
+            <p class="auth-intro" id="auth-intro">Connecte-toi avec le compte créé par l’administrateur de ton entreprise.</p>
             <div id="config-message" class="auth-message warning" role="status" hidden>
                 Configuration Supabase absente. Les paramètres publics seront injectés lors du déploiement Pages.
             </div>
@@ -72,16 +72,24 @@
                 <input id="login-password" name="password" type="password" autocomplete="current-password" required>
                 <button id="login-submit" class="primary-button" type="submit">Se connecter</button>
                 <p id="auth-status" class="form-status" role="status" aria-live="polite"></p>
+                <button id="show-reset-form" class="auth-link" type="button">Mot de passe oublié ?</button>
             </form>
-            <form id="invite-form" autocomplete="on" hidden>
-                <h2>Activer votre compte</h2>
-                <p>Choisissez un mot de passe pour terminer l’invitation de l’administrateur.</p>
-                <label for="invite-password">Nouveau mot de passe</label>
-                <input id="invite-password" name="password" type="password" autocomplete="new-password" minlength="10" required>
-                <label for="invite-password-confirm">Confirmer le mot de passe</label>
-                <input id="invite-password-confirm" name="password-confirm" type="password" autocomplete="new-password" minlength="10" required>
-                <button id="invite-submit" class="primary-button" type="submit">Activer le compte</button>
-                <p id="invite-status" class="form-status" role="status" aria-live="polite"></p>
+            <form id="reset-form" autocomplete="on" hidden>
+                <label for="reset-email">Adresse e-mail</label>
+                <input id="reset-email" name="email" type="email" autocomplete="email" inputmode="email" required>
+                <button id="reset-submit" class="primary-button" type="submit">Envoyer le lien</button>
+                <p id="reset-status" class="form-status" role="status" aria-live="polite"></p>
+                <button id="reset-back" class="auth-link" type="button">Retour à la connexion</button>
+            </form>
+            <form id="password-form" autocomplete="on" hidden>
+                <h2 id="password-form-title">Choisir un mot de passe</h2>
+                <p id="password-form-intro">Choisissez un mot de passe d’au moins 10 caractères.</p>
+                <label for="password-new">Nouveau mot de passe</label>
+                <input id="password-new" name="password" type="password" autocomplete="new-password" minlength="10" required>
+                <label for="password-confirm">Confirmer le mot de passe</label>
+                <input id="password-confirm" name="password-confirm" type="password" autocomplete="new-password" minlength="10" required>
+                <button id="password-submit" class="primary-button" type="submit">Enregistrer le mot de passe</button>
+                <p id="password-status" class="form-status" role="status" aria-live="polite"></p>
             </form>
             <p class="auth-footnote">Les comptes sont gérés par l’administrateur. L’inscription publique n’est pas proposée.</p>
         </div>
@@ -317,7 +325,6 @@
 
             
 
-            <!-- CHART -->
             <section class="dashboard-grid">
 
                 
