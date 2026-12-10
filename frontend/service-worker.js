@@ -1,13 +1,21 @@
-const CACHE_VERSION = "v2";
-const CACHE_NAME = `pme-manager-${CACHE_VERSION}`;
+const CACHE_VERSION = "v9";
+const CACHE_NAME = `bingri-${CACHE_VERSION}`;
+const LEGACY_PREFIXES = ["pme-manager-", "bingri-"];
 
 const APP_SHELL = [
-    "./",
-    "./index.html",
-    "./css/style.css",
-    "./js/app.js",
-    "./manifest.json"
+  "./",
+  "./index.html",
+  "./css/style.css",
+  "./js/supabase-config.js",
+  "./js/supabase-api.js",
+  "./js/supabase-data.js",
+  "./js/app.js",
+  "./manifest.webmanifest",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/maskable-512.png"
 ];
+
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
@@ -18,12 +26,11 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(
-        keys.filter(k => k.startsWith("pme-manager-") && k !== CACHE_NAME)
-            .map(k => caches.delete(k))
-      ))
-      .then(() => self.clients.claim())
+    caches.keys().then(keys => Promise.all(
+      keys.filter(key =>
+        LEGACY_PREFIXES.some(prefix => key.startsWith(prefix)) && key !== CACHE_NAME
+      ).map(key => caches.delete(key))
+    )).then(() => self.clients.claim())
   );
 });
 
@@ -32,27 +39,36 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;   // laisse passer les polices externes
+  if (url.origin !== self.location.origin) return;
 
-  // Navigation : réseau d'abord, repli sur le cache hors ligne
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(() => caches.match("./index.html"))
+      fetch(request).then(async response => {
+        if (response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      }).catch(async () => {
+        return (await caches.match(request)) || (await caches.match("./index.html")) || Response.error();
+      })
     );
     return;
   }
 
-  // Autres fichiers : cache d'abord, mise à jour en arrière-plan
   event.respondWith(
     caches.match(request).then(cached => {
-      const network = fetch(request).then(response => {
+      if (cached) return cached;
+      return fetch(request).then(async response => {
         if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(c => c.put(request, copy));
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
         }
         return response;
-      }).catch(() => cached);
-      return cached || network;
-    })
+      });
+    }).catch(() => new Response("Ressource indisponible hors ligne.", {
+      status: 504,
+      statusText: "Gateway Timeout"
+    }))
   );
 });

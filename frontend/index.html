@@ -5,15 +5,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <meta name="theme-color" content="#171916">
-    <meta name="description" content="PME Manager, gestion intelligente de votre entreprise.">
+    <meta name="description" content="Bingri, application web progressive de gestion pour les petites et moyennes entreprises.">
 
-    <title>PME Manager | Espace de gestion</title>
+    <title>Bingri | Gestion d’entreprise</title>
 
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="theme-color" content="#073B2A">
+<meta name="theme-color" content="#F3F7F4">
     
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,40 +20,91 @@
 
 
     <link rel="stylesheet" href="css/style.css">
+    <script src="js/supabase-config.js" defer></script>
+    <script src="js/supabase-api.js" defer></script>
+    <script src="js/supabase-data.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
 
 <body>
 
-<div class="app-shell">
+<a class="skip-link" href="#main-content">Aller au contenu</a>
+
+<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
+    <div class="auth-layout">
+        <aside class="auth-story" aria-label="À propos de Bingri">
+            <a href="./index.html" class="auth-brand" aria-label="Bingri, accueil">
+                <span class="auth-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 48 48" focusable="false">
+                        <path d="M24 3 42 13.5v21L24 45 6 34.5v-21L24 3Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                        <path d="M17 14v20m0-19h9c6 0 7 8 0 9h-9m9 0c8 0 7 9 0 9h-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                        <circle cx="35" cy="14" r="2.5" fill="#F0C58F"/>
+                    </svg>
+                </span>
+                <span>Bingri</span>
+            </a>
+
+            <div class="auth-story-copy">
+                <span class="auth-story-kicker">PILOTEZ VOTRE ACTIVITÉ</span>
+                <h2>Une vision claire.<br><em>De meilleures décisions.</em></h2>
+                <p>Ventes, stock et finances réunis dans un espace de travail partagé, pensé pour avancer sereinement.</p>
+            </div>
+
+            <div class="auth-story-points" aria-label="Fonctionnalités">
+                <span><span class="auth-check" aria-hidden="true">✓</span> Un suivi simple au quotidien</span>
+                <span><span class="auth-check" aria-hidden="true">✓</span> Des opérations confirmées par le serveur</span>
+            </div>
+
+            <p class="auth-story-footer"><span class="auth-story-dot" aria-hidden="true"></span> Un espace sécurisé, géré par votre entreprise</p>
+        </aside>
+
+        <div class="auth-card">
+            <span class="eyebrow">ESPACE DE TRAVAIL</span>
+            <h1 id="auth-title">Connexion à Bingri</h1>
+            <p class="auth-intro">Connecte-toi avec le compte créé par l’administrateur de ton entreprise.</p>
+            <div id="config-message" class="auth-message warning" role="status" hidden>
+                Configuration Supabase absente. Les paramètres publics seront injectés lors du déploiement Pages.
+            </div>
+            <form id="login-form" autocomplete="on">
+                <label for="login-email">Adresse e-mail</label>
+                <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+                <label for="login-password">Mot de passe</label>
+                <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+                <button id="login-submit" class="primary-button" type="submit">Se connecter</button>
+                <p id="auth-status" class="form-status" role="status" aria-live="polite"></p>
+            </form>
+            <form id="invite-form" autocomplete="on" hidden>
+                <h2>Activer votre compte</h2>
+                <p>Choisissez un mot de passe pour terminer l’invitation de l’administrateur.</p>
+                <label for="invite-password">Nouveau mot de passe</label>
+                <input id="invite-password" name="password" type="password" autocomplete="new-password" minlength="10" required>
+                <label for="invite-password-confirm">Confirmer le mot de passe</label>
+                <input id="invite-password-confirm" name="password-confirm" type="password" autocomplete="new-password" minlength="10" required>
+                <button id="invite-submit" class="primary-button" type="submit">Activer le compte</button>
+                <p id="invite-status" class="form-status" role="status" aria-live="polite"></p>
+            </form>
+            <p class="auth-footnote">Les comptes sont gérés par l’administrateur. L’inscription publique n’est pas proposée.</p>
+        </div>
+    </div>
+</section>
+
+<div class="app-shell" id="app-shell" hidden>
 
     <!-- NAVIGATION -->
     <aside class="sidebar" id="sidebar">
 
-        <a href="#" class="brand">
+        <a href="./index.html" class="brand">
     <span class="brand-mark">
-        <svg viewBox="0 0 48 48" role="img" aria-label="Logo PME Manager">
+        <svg viewBox="0 0 48 48" role="img" aria-label="Logo Bingri">
             <path d="M24 3 L42 13.5 V34.5 L24 45 L6 34.5 V13.5 Z"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.5"
-                  stroke-linejoin="round"/>
-            <path d="M14 30 V19 L21 26 L28 19 V30"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"/>
-            <path d="M29 30 L36 16 M30 16 H36 V22"
-                  fill="none"
-                  stroke="#E4B77F"
-                  stroke-width="2.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"/>
+                  fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M17 14 V34 M17 15 H26 C32 15 33 23 26 24 H17 M26 24 C34 24 33 33 26 33 H17"
+                  fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="35" cy="14" r="2.5" fill="#E4B77F"/>
         </svg>
     </span>
 
-    <span class="brand-name">PME<span>Manager</span></span>
+    <span class="brand-name">Bingri</span>
 </a>
 
         <div class="workspace">
@@ -62,8 +112,8 @@
             <div class="workspace-name">
                 <span class="workspace-icon">E</span>
                 <span>
-                    <strong>Mon entreprise</strong>
-                    <small>Compte de démonstration</small>
+                    <strong id="company-name">Mon entreprise</strong>
+                    <small id="sync-caption">Connexion Supabase non vérifiée</small>
                 </span>
             </div>
         </div>
@@ -72,97 +122,113 @@
 
             <span class="nav-label">GESTION</span>
 
-            <button class="nav-item active" data-page="dashboard">
-                <span class="nav-symbol">▦</span>
+            <button class="nav-item active" data-page="dashboard" aria-current="page">
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>
                 Tableau de bord
             </button>
 
             <button class="nav-item" data-page="products">
-                <span class="nav-symbol">▤</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m4 7 8-4 8 4v10l-8 4-8-4V7Z"/><path d="m4 7 8 4 8-4M12 11v10"/></svg></span>
                 Produits & stock
             </button>
 
             <button class="nav-item" data-page="sales">
-                <span class="nav-symbol">↗</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M7 17 17 7M8 7h9v9"/></svg></span>
                 Ventes
             </button>
 
             <button class="nav-item" data-page="clients">
-                <span class="nav-symbol">♧</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 11a3.5 3.5 0 0 0 0-7M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg></span>
                 Clients
             </button>
 
             <button class="nav-item" data-page="credits">
-                <span class="nav-symbol">◷</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></span>
                 Crédits clients
             </button>
 
             <button class="nav-item" data-page="expenses">
-                <span class="nav-symbol">↘</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M6 3.5h12v17l-3-1.9-3 1.9-3-1.9-3 1.9v-17Z"/><path d="M9 8h6M9 12h6"/></svg></span>
                 Dépenses
             </button>
 
             <span class="nav-label secondary-label">PILOTAGE</span>
 
             <button class="nav-item" data-page="reports">
-                <span class="nav-symbol">▥</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 20V11M10 20V5M16 20v-8M22 20V8"/></svg></span>
                 Rapports
             </button>
 
             <button class="nav-item" data-page="intelligence">
-                <span class="nav-symbol">✳</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="m12 3 1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6L12 3Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg></span>
                 Intelligence
             </button>
 
         </nav>
 
         <div class="sidebar-bottom">
-            <div class="connection-status">
+            <div class="connection-status" id="connection-status" role="status">
                 <span class="status-dot"></span>
-                <span>Mode démonstration</span>
+                <span id="connection-label">Connexion serveur</span>
             </div>
 
             <button class="nav-item" data-page="settings">
-                <span class="nav-symbol">⚙</span>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span>
                 Paramètres
             </button>
 
+            <button class="nav-item admin-only" data-page="team" hidden>
+                <span class="nav-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 11a3.5 3.5 0 0 0 0-7M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/></svg></span>
+                Comptes
+            </button>
+
             <div class="profile">
-                <div class="avatar">AD</div>
-                <div>
-                    <strong>Administrateur</strong>
-                    <small>Responsable</small>
+                <div class="avatar" id="profile-avatar">B</div>
+                <div class="profile-copy">
+                    <strong id="profile-name">Compte Bingri</strong>
+                    <small id="profile-role">Rôle vérifié par le serveur</small>
                 </div>
+                <button id="logout-button" class="text-button" type="button" aria-label="Se déconnecter">Déconnexion</button>
             </div>
         </div>
 
     </aside>
 
     <!-- MAIN CONTENT -->
-    <main class="main-content">
+    <main class="main-content" id="main-content" tabindex="-1">
 
         <header class="topbar">
 
-            <button class="mobile-menu" id="menu-toggle"
-                aria-label="Ouvrir le menu">
-                ☰
+            <button class="mobile-menu" id="menu-toggle" type="button"
+                aria-label="Ouvrir le menu" aria-controls="sidebar" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
 
             <div class="breadcrumb">
-                <span>PME Manager</span>
+                <span>Bingri</span>
                 <span>/</span>
                 <strong id="breadcrumb-current">Vue générale</strong>
             </div>
 
             <div class="topbar-right">
-                <span class="demo-tag">DONNÉES DE DÉMONSTRATION</span>
-                <button class="date-button" type="button">
-                    Novembre 2026
-                    <span>⌄</span>
+                <span class="demo-tag" id="connection-badge">SUPABASE</span>
+                <span class="date-button" aria-label="Période affichée : toutes les données">
+                    Toutes périodes
+                </span>
+                <button class="theme-toggle" id="theme-toggle" type="button"
+                    aria-label="Activer le thème sombre" aria-pressed="false">
+                    <span id="theme-toggle-icon" aria-hidden="true">◐</span>
+                    <span class="theme-toggle-label">Mode sombre</span>
                 </button>
             </div>
 
         </header>
+
+        <div id="app-alert" class="app-alert" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+        <div id="sync-notice" class="sync-notice" role="status" aria-live="polite" hidden>
+            <span id="sync-notice-text"></span>
+            <button id="open-outbox" class="text-button" type="button">Voir la file</button>
+        </div>
 
         <div class="page-content" id="page-content">
 
@@ -180,13 +246,46 @@
     </button>
 </section>
 
+<section class="dashboard-help" aria-labelledby="dashboard-help-title">
+    <div class="dashboard-help-heading">
+        <div>
+            <span class="eyebrow">GUIDE RAPIDE</span>
+            <h2 id="dashboard-help-title">Comprendre vos indicateurs</h2>
+        </div>
+        <span class="dashboard-help-hint">3 points clés</span>
+    </div>
+    <div class="dashboard-help-items">
+        <details name="dashboard-help">
+            <summary>
+                <span class="help-index">01</span>
+                <span class="help-summary-copy"><strong>Données confirmées</strong><small>Ce qui est compté dans le tableau</small></span>
+            </summary>
+            <p>Les indicateurs reflètent les opérations acceptées par Supabase. Une saisie hors ligne reste « en attente » et n’est comptée qu’après confirmation du serveur.</p>
+        </details>
+        <details name="dashboard-help">
+            <summary>
+                <span class="help-index">02</span>
+                <span class="help-summary-copy"><strong>Ventes et stock</strong><small>Un suivi cohérent côté serveur</small></span>
+            </summary>
+            <p>À la confirmation d’une vente, le serveur vérifie le stock disponible et met à jour la quantité dans la même transaction. Une saisie en attente ne modifie pas les chiffres confirmés.</p>
+        </details>
+        <details name="dashboard-help">
+            <summary>
+                <span class="help-index">03</span>
+                <span class="help-summary-copy"><strong>Anciennes données</strong><small>Import non automatique</small></span>
+            </summary>
+            <p>L’ancienne base du navigateur n’est pas copiée automatiquement. Depuis Paramètres, tu peux télécharger une archive JSON en lecture seule avant de préparer un import.</p>
+        </details>
+    </div>
+</section>
+
 <!-- INDICATEURS CLÉS -->
 <section class="metrics-grid" aria-label="Indicateurs clés">
 
     <article class="metric-card primary-metric">
         <span class="metric-label">Chiffre d'affaires</span>
-        <strong id="metric-revenue">0 <small>FCFA</small></strong>
-        <span class="metric-note">Données de démonstration</span>
+        <strong id="metric-revenue">0 <small class="currency-label">FCFA</small></strong>
+        <span class="metric-note">Données partagées confirmées par Supabase</span>
     </article>
 
     <article class="metric-card">
@@ -197,19 +296,19 @@
 
     <article class="metric-card">
         <span class="metric-label">Crédits en cours</span>
-        <strong id="metric-credit-total">0 <small>FCFA</small></strong>
-        <span class="metric-note">Données de démonstration</span>
+        <strong id="metric-credit-total">0 <small class="currency-label">FCFA</small></strong>
+        <span class="metric-note">Données partagées confirmées par Supabase</span>
     </article>
 
     <article class="metric-card">
         <span class="metric-label">Dépenses</span>
-        <strong id="metric-expenses">0 <small>FCFA</small></strong>
-        <span class="metric-note">Données de démonstration</span>
+        <strong id="metric-expenses">0 <small class="currency-label">FCFA</small></strong>
+        <span class="metric-note">Données partagées confirmées par Supabase</span>
     </article>
 
    <article class="metric-card">
     <span class="metric-label">Solde commercial</span>
-    <strong id="metric-balance">0 <small>FCFA</small></strong>
+    <strong id="metric-balance">0 <small class="currency-label">FCFA</small></strong>
     <span class="metric-note">Ventes - dépenses</span>
    </article>
 
@@ -249,8 +348,7 @@
         <p>Chargement du stock...</p>
     </div>
 
-    <button class="text-button" type="button"
-            onclick="showPage('products')">
+    <button class="text-button" type="button" data-page="products">
         Consulter les stocks →
     </button>
 
@@ -295,7 +393,7 @@
             </section>
 
             <footer class="footer">
-                <span>PME Manager © 2026</span>
+                <span>Bingri © 2026</span>
                 <span>Conçu pour accompagner les PME africaines.</span>
             </footer>
 
@@ -319,8 +417,9 @@
         </div>
 
         <label for="sale-client">Nom du client</label>
-        <input id="sale-client" type="text"
+        <input id="sale-client" type="text" list="client-options"
             placeholder="Nom du client" required>
+        <datalist id="client-options"></datalist>
 
         <label for="sale-product">Produit</label>
         <select id="sale-product" required>
@@ -331,11 +430,11 @@
         <input id="sale-quantity" type="number"
             min="1" value="1" required>
 
-        <label for="sale-unit-price">Prix unitaire (FCFA)</label>
+        <label for="sale-unit-price">Prix unitaire (<span class="currency-label">FCFA</span>)</label>
         <input id="sale-unit-price" type="number"
             readonly placeholder="Prix automatique">
 
-        <label for="sale-amount">Montant total (FCFA)</label>
+        <label for="sale-amount">Montant total (<span class="currency-label">FCFA</span>)</label>
         <input id="sale-amount" type="number"
             min="1" readonly required>
 
@@ -360,7 +459,7 @@
                 <h2>Enregistrer un versement</h2>
             </div>
 
-            <button type="button" id="close-payment-dialog"
+            <button type="button" id="close-payment-dialog" aria-label="Fermer"
                 class="close-button">×</button>
         </div>
 
@@ -369,7 +468,7 @@
 
         <input type="hidden" id="payment-credit-id">
 
-        <label for="payment-amount">Montant versé (FCFA)</label>
+        <label for="payment-amount">Montant versé (<span class="currency-label">FCFA</span>)</label>
         <input
             id="payment-amount"
             type="number"
@@ -382,6 +481,19 @@
             Confirmer le versement
         </button>
     </form>
+</dialog>
+
+<dialog id="outbox-dialog" class="sale-dialog">
+    <div class="dialog-heading">
+        <div>
+            <span class="eyebrow">SYNCHRONISATION</span>
+            <h2>Opérations en attente</h2>
+        </div>
+        <button type="button" id="close-outbox" class="close-button" aria-label="Fermer">×</button>
+    </div>
+    <p class="help-text">Les opérations listées ici ne sont pas confirmées et n’entrent pas dans les rapports tant que Supabase ne les a pas validées.</p>
+    <div id="outbox-list"></div>
+    <button type="button" id="sync-now" class="primary-button">Synchroniser maintenant</button>
 </dialog>
 
 </body>

@@ -1,0 +1,13 @@
+# Link this folder to the intended Supabase project before deployment.
+
+[functions.invite-member]
+verify_jwt = true
+
+[functions.manage-member]
+verify_jwt = true
+
+[functions.accept-invitation]
+verify_jwt = true
+
+[functions.business-assistant]
+verify_jwt = true

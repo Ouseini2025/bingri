@@ -1,10 +1,10 @@
-
-name: Deploy to GitHub Pages
+name: Bingri — vérification et déploiement Pages
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,24 +17,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Vérifications statiques
+        run: python3 frontend/tests/verify_frontend.py
+      - name: Vérifier la syntaxe JavaScript
+        run: |
+          node --check frontend/js/app.js
+          node --check frontend/js/supabase-api.js
+          node --check frontend/js/supabase-data.js
+          node --check frontend/js/supabase-config.js
+          node --check frontend/service-worker.js
+
   deploy:
+    if: github.event_name != 'pull_request'
+    needs: validate
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
+      - name: Injecter la configuration publique Supabase
+        env:
+          BINGRI_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          BINGRI_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, re
+          from pathlib import Path
 
+          url = os.environ.get("BINGRI_SUPABASE_URL", "").strip()
+          key = os.environ.get("BINGRI_SUPABASE_PUBLISHABLE_KEY", "").strip()
+          if not re.fullmatch(r"https://[a-z0-9-]+\.supabase\.co", url, re.I):
+              raise SystemExit("Variable GitHub Actions SUPABASE_URL absente ou invalide.")
+          publishable = key.startswith("sb_publishable_")
+          if key.startswith("eyJ"):
+              try:
+                  parts = key.split(".")
+                  payload = json.loads(base64.urlsafe_b64decode(parts[1] + "==="))
+                  publishable = payload.get("role") == "anon"
+              except Exception:
+                  publishable = False
+          if not publishable:
+              raise SystemExit("SUPABASE_PUBLISHABLE_KEY doit être une clé publishable ou une ancienne clé anon (role=anon), jamais service_role/secret.")
+          config = "window.BINGRI_SUPABASE_CONFIG = Object.freeze({\n  url: " + json.dumps(url) + ",\n  publishableKey: " + json.dumps(key) + "\n});\n"
+          Path("frontend/js/supabase-config.js").write_text(config, encoding="utf-8")
+          print("Configuration publique injectée dans l’artefact Pages (valeurs non affichées).")
+          PY
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-
-      - name: Upload frontend
+      - name: Upload frontend artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: frontend
-
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
